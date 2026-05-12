@@ -1,4 +1,5 @@
 import React, { Component } from 'react';
+import { matchPath, withRouter } from 'react-router-dom';
 import { ContractLoader, Dapparatus, Transactions, Gas, Address, Events, Blockie, Scaler } from "dapparatus";
 import Web3 from 'web3';
 import axios from 'axios';
@@ -246,16 +247,127 @@ let interval
 let intervalLong
 let originalStyle = {}
 
+const VIEW_PATHS = {
+  main: '/',
+  advanced: '/advanced',
+  send_by_scan: '/send_by_scan',
+  withdraw_from_private: '/withdraw_from_private',
+  send_badge: '/send_badge',
+  send_to_address: '/send_to_address',
+  receipt: '/receipt',
+  receive: '/receive',
+  request_funds: '/request_funds',
+  apps: '/apps',
+  'share-link': '/share-link',
+  send_with_link: '/send_with_link',
+  'burn-wallet': '/burn-wallet',
+  cash_out: '/cash_out',
+  safe: '/safe',
+  exchange: '/exchange',
+  vendors: '/vendors',
+  loader: '/loader',
+  reader: '/reader',
+  claimer: '/claimer'
+}
+
+const VIEW_ROUTES = [
+  { path: '/', exact: true, view: 'main' },
+  { path: '/main', exact: true, view: 'main' },
+  { path: '/advanced', exact: true, view: 'advanced' },
+  { path: '/send_by_scan', exact: true, view: 'send_by_scan' },
+  { path: '/withdraw_from_private', exact: true, view: 'withdraw_from_private' },
+  { path: '/send_badge', exact: true, view: 'send_badge' },
+  { path: '/send_to_address', exact: true, view: 'send_to_address' },
+  { path: '/send', exact: true, view: 'send_to_address' },
+  { path: '/receipt', exact: true, view: 'receipt' },
+  { path: '/receive', exact: true, view: 'receive' },
+  { path: '/request_funds', exact: true, view: 'request_funds' },
+  { path: '/request', exact: true, view: 'request_funds' },
+  { path: '/apps', exact: true, view: 'apps' },
+  { path: '/share-link', exact: true, view: 'share-link' },
+  { path: '/send_with_link', exact: true, view: 'send_with_link' },
+  { path: '/burn-wallet', exact: true, view: 'burn-wallet' },
+  { path: '/burn', exact: true, view: 'burn-wallet' },
+  { path: '/burn/:amount', exact: true, view: 'burn-wallet' },
+  { path: '/cash_out', exact: true, view: 'cash_out' },
+  { path: '/safe', exact: true, view: 'safe' },
+  { path: '/exchange', exact: true, view: 'exchange' },
+  { path: '/exchange/:amount', exact: true, view: 'exchange' },
+  { path: '/vendors', exact: true, view: 'vendors' },
+  { path: '/vendors;:vendor', exact: true, view: 'vendors' },
+  { path: '/loader', exact: true, view: 'loader' },
+  { path: '/reader', exact: true, view: 'reader' },
+  { path: '/claimer', exact: true, view: 'claimer' },
+  { path: '/account/:address', exact: true, view: 'account' }
+]
+
+const SEND_TO_ADDRESS_ROUTES = [
+  '/:toAddress(0x[a-fA-F0-9]{40});:amount([\\d.]+):message(;[^;]+)?:extraMessage(;[^;]+)?',
+  '/:toAddress(0x[a-fA-F0-9]{40})'
+]
+
+function normalizeRouteParams(params) {
+  if (!params) return false
+  return Object.keys(params).reduce((state, key) => {
+    state[key] = typeof params[key] === 'string' && params[key].charAt(0) === ';'
+      ? params[key].substr(1)
+      : params[key]
+    return state
+  }, {})
+}
+
+function getRouteState(location) {
+  const pathname = location && location.pathname ? location.pathname : window.location.pathname
+
+  for (let route of SEND_TO_ADDRESS_ROUTES) {
+    const match = matchPath(pathname, { path: route, exact: true })
+    if (match) {
+      return {
+        view: 'send_to_address',
+        routeParams: normalizeRouteParams(match.params),
+        redirectTo: '/send_to_address'
+      }
+    }
+  }
+
+  for (let route of VIEW_ROUTES) {
+    const match = matchPath(pathname, route)
+    if (match) {
+      const routeParams = normalizeRouteParams(match.params)
+      if (route.view === 'account' && routeParams.address) {
+        return { view: 'account_' + routeParams.address, routeParams }
+      }
+      return {
+        view: route.view,
+        routeParams: location && location.state ? location.state : routeParams
+      }
+    }
+  }
+
+  return {}
+}
+
+function getPathForView(view) {
+  if (!view) return false
+  if (view.indexOf("account_") === 0) {
+    return '/account/' + view.replace("account_", "")
+  }
+  return VIEW_PATHS[view]
+}
+
 class App extends Component {
   constructor(props) {
 
 
     console.log("[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[["+title+"]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]")
+    const routeState = getRouteState(props.location)
     let view = 'main'
     let cachedView = localStorage.getItem("view")
     let cachedViewSetAge = Date.now() - localStorage.getItem("viewSetTime")
     if(HARDCODEVIEW){
       view = HARDCODEVIEW
+    }else if(routeState.view){
+      view = routeState.view
     }else if(cachedViewSetAge < 300000 && cachedView&&cachedView!=0){
       view = cachedView
     }
@@ -277,7 +389,8 @@ class App extends Component {
       ethprice: 0.00,
       hasUpdateOnce: false,
       badges: {},
-      selectedBadge: false
+      selectedBadge: false,
+      routeParams: routeState.routeParams || false
     };
     this.alertTimeout = null;
 
@@ -323,13 +436,20 @@ class App extends Component {
     })
   }
   openScanner(returnState){
-    this.setState({returnState:returnState,view:"send_by_scan"})
+    this.setState({returnState:returnState},()=>{
+      this.changeView("send_by_scan")
+    })
   }
   returnToState(scannerState){
     let updateState = Object.assign({scannerState:scannerState}, this.state.returnState);
     updateState.returnState = false
     console.log("UPDATE FROM RETURN STATE",updateState)
-    this.setState(updateState)
+    this.setState(updateState, () => {
+      const routePath = updateState.view && getPathForView(updateState.view)
+      if(routePath && this.props.history && this.props.location.pathname !== routePath){
+        this.props.history.push(routePath)
+      }
+    })
   }
   clearBadges() {
     this.setState({badges:{}},()=>{
@@ -375,6 +495,32 @@ class App extends Component {
       }
     })
   }
+  replaceRoute(path, state){
+    if(this.props.history){
+      this.props.history.replace({pathname:path,state:state})
+    }else{
+      window.history.pushState({},"", path);
+    }
+  }
+  syncViewFromLocation(location){
+    const routeState = getRouteState(location)
+    if(!routeState.view) return
+
+    if(routeState.redirectTo && location && location.pathname !== routeState.redirectTo){
+      this.replaceRoute(routeState.redirectTo, routeState.routeParams)
+      return
+    }
+
+    const update = { routeParams: routeState.routeParams || false }
+    if(this.state.view !== routeState.view){
+      update.view = routeState.view
+    }
+    this.setState(update)
+  }
+  getSendToAddressParams(){
+    const locationState = this.props.location && this.props.location.state
+    return locationState || this.state.routeParams || {}
+  }
   componentDidMount(){
 
     document.body.style.backgroundColor = mainStyle.backgroundColor
@@ -398,17 +544,14 @@ class App extends Component {
           rawPK=tempweb3.utils.bytesToHex(base64url.toBuffer(base64encodedPK))
         }
         this.setState({possibleNewPrivateKey:rawPK})
-        window.history.pushState({},"", "/");
-      }else if(window.location.pathname.length==43){
-        this.changeView('send_to_address')
-        console.log("CHANGE VIEW")
+        this.replaceRoute("/");
       }else if(window.location.pathname.length==134){
         let parts = window.location.pathname.split(";")
         let claimId = parts[0].replace("/","")
         let claimKey = parts[1]
         console.log("DO CLAIM",claimId,claimKey)
         this.setState({claimId,claimKey})
-        window.history.pushState({},"", "/");
+        this.replaceRoute("/");
       }else if(
         (window.location.pathname.length>=65&&window.location.pathname.length<=67&&window.location.pathname.indexOf(";")<0) ||
         (window.location.hash.length>=65 && window.location.hash.length <=67 && window.location.hash.indexOf(";")<0)
@@ -424,23 +567,9 @@ class App extends Component {
         }
         //console.log("!!! possibleNewPrivateKey",privateKey)
         this.setState({possibleNewPrivateKey:privateKey})
-        window.history.pushState({},"", "/");
-      }else if(window.location.pathname.indexOf("/vendors;")==0){
-        this.changeView('vendors')
+        this.replaceRoute("/");
       }else{
-        let parts = window.location.pathname.split(";")
-        console.log("PARTS",parts)
-        if(parts.length>=2){
-          let sendToAddress = parts[0].replace("/","")
-          let sendToAmount = parts[1]
-          let extraData = ""
-          if(parts.length>=3){
-            extraData = parts[2]
-          }
-          if((parseFloat(sendToAmount)>0 || extraData) && sendToAddress.length==42){
-            this.changeView('send_to_address')
-          }
-        }
+        this.syncViewFromLocation(this.props.location)
       }
     }
     setTimeout(this.poll.bind(this),150)
@@ -694,6 +823,13 @@ class App extends Component {
 
   }
   componentDidUpdate(prevProps, prevState) {
+    if(prevProps.location && this.props.location && (
+      prevProps.location.pathname !== this.props.location.pathname ||
+      prevProps.location.search !== this.props.location.search ||
+      prevProps.location.state !== this.props.location.state
+    )){
+      this.syncViewFromLocation(this.props.location)
+    }
     let { network, web3 } = this.state;
     if (web3 && network !== prevState.network /*&& !this.checkNetwork()*/) {
       console.log("WEB3 DETECTED BUT NOT RIGHT NETWORK",web3, network, prevState.network);
@@ -858,6 +994,10 @@ class App extends Component {
     this.setState({receipt:obj})
   }
   changeView = (view,cb) => {
+    const routePath = getPathForView(view)
+    if(routePath && this.props.history && this.props.location.pathname !== routePath){
+      this.props.history.push(routePath)
+    }
     if(view=="exchange"||view=="main"/*||view.indexOf("account_")==0*/){
       localStorage.setItem("view",view)//some pages should be sticky because of metamask reloads
       localStorage.setItem("viewSetTime",Date.now())
@@ -877,7 +1017,7 @@ class App extends Component {
 */
 this.changeAlert(null);
 console.log("Setting state",view)
-this.setState({ view, scannerState:false },cb);
+this.setState({ view, scannerState:false, routeParams:false },cb);
 };
 changeAlert = (alert, hide=true) => {
   clearTimeout(this.alertTimeout);
@@ -1580,6 +1720,8 @@ render() {
         )
       }
 
+      const sendToAddressParams = this.getSendToAddressParams()
+
       switch(view) {
         case 'main':
         return (
@@ -1786,6 +1928,7 @@ render() {
           setReceipt={this.setReceipt}
           changeAlert={this.changeAlert}
           dollarDisplay={dollarDisplay}
+          {...sendToAddressParams}
           />
           </div>
           <Bottom
@@ -2463,7 +2606,7 @@ function isArrayAndHasEntries(array){
   return true;
 }
 
-export default App;
+export default withRouter(App);
 
 String.prototype.replaceAll = function(search, replacement) {
   var target = this;

@@ -14,9 +14,6 @@ export default class SendToAddress extends React.Component {
     super(props);
 
 
-
-    console.log("!!!!!!!!!!!!!!!!!!!!!!!! window.location.search",window.location.search,parsed)
-
     let startAmount = props.amount
     if(props.scannerState) startAmount = props.scannerState.amount
     if(!startAmount) {
@@ -68,13 +65,13 @@ export default class SendToAddress extends React.Component {
     }
 
     const parsed = queryString.parse(window.location.search);
+    console.log("!!!!!!!!!!!!!!!!!!!!!!!! window.location.search",window.location.search,parsed)
     if(parsed){
       initialState.params = parsed
     }
 
     this.state = initialState
   //  console.log("SendToAddress constructor",this.state)
-    window.history.pushState({},"", "/");
 
 
 
@@ -208,7 +205,6 @@ export default class SendToAddress extends React.Component {
         this.props.send(toAddress, value, 120000, txData, (result) => {
           if(result && result.transactionHash){
             this.props.goBack();
-            window.history.pushState({},"", "/");
             /*
             this.props.changeAlert({
               type: 'success',
